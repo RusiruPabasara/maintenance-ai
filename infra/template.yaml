@@ -1,0 +1,159 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Storage, roles, model registry and guardrail for the maintenance AI prototype.
+Parameters:
+  GitHubOwner: {Type: String}
+  GitHubRepo: {Type: String}
+  CreateGitHubProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Choose false if this AWS account already has the GitHub OIDC provider.
+Conditions:
+  NewProvider: !Equals [!Ref CreateGitHubProvider, "true"]
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+
+  ModelGroup:
+    Type: AWS::SageMaker::ModelPackageGroup
+    Properties:
+      ModelPackageGroupName: maintenance-risk-models
+      ModelPackageGroupDescription: Versions of the sewing machine breakdown model
+
+  SageMakerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: sagemaker.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSageMakerFullAccess"]
+      Policies:
+        - PolicyName: project-bucket
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:ListBucket]
+                Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-SageMakerRole-*"
+                Condition: {StringEquals: {"iam:PassedToService": sagemaker.amazonaws.com}}
+
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # GitHub Actions signs in with short-lived tokens, so no AWS key is stored in GitHub.
+  GitHubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If
+                - NewProvider
+                - !Ref GitHubProvider
+                - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                # Repositories made after 15 July 2026 have number IDs after "@".
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/main"
+                  - !Sub "repo:${GitHubOwner}/${GitHubRepo}:environment:production"
+                  - !Sub "repo:${GitHubOwner}@*/${GitHubRepo}@*:ref:refs/heads/main"
+                  - !Sub "repo:${GitHubOwner}@*/${GitHubRepo}@*:environment:production"
+      Policies:
+        - PolicyName: train-and-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject]
+                Resource: [!Sub "${Bucket.Arn}/code/*", !Sub "${Bucket.Arn}/data/*"]
+              - Effect: Allow
+                Action:
+                  - sagemaker:CreatePipeline
+                  - sagemaker:UpdatePipeline
+                  - sagemaker:StartPipelineExecution
+                  - sagemaker:DescribePipelineExecution
+                  - sagemaker:ListPipelineExecutionSteps
+                Resource: !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:pipeline/maintenance-risk*"
+              - Effect: Allow
+                Action: [sagemaker:ListPipelines, sagemaker:ListModelPackages]
+                Resource: "*"
+              - Effect: Allow
+                Action: [sagemaker:DescribeModelPackage]
+                Resource: !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:model-package*/maintenance-risk-models*"
+              - Effect: Allow
+                Action:
+                  - sagemaker:CreateModel
+                  - sagemaker:CreateEndpointConfig
+                  - sagemaker:CreateEndpoint
+                  - sagemaker:UpdateEndpoint
+                  - sagemaker:DescribeEndpoint
+                  - sagemaker:DeleteEndpoint
+                  - sagemaker:InvokeEndpoint
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:model/maintenance-risk*"
+                  - !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint-config/maintenance-risk*"
+                  - !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/maintenance-risk*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt SageMakerRole.Arn
+                Condition: {StringEquals: {"iam:PassedToService": sagemaker.amazonaws.com}}
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+
+  Guardrail:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      Name: !Sub "${AWS::StackName}-guardrail"
+      BlockedInputMessaging: This input was blocked by the safety guardrail.
+      BlockedOutputsMessaging: This output was blocked by the safety guardrail.
+      SensitiveInformationPolicyConfig:
+        PiiEntitiesConfig:
+          - {Type: NAME, Action: ANONYMIZE}
+          - {Type: EMAIL, Action: ANONYMIZE}
+          - {Type: PHONE, Action: ANONYMIZE}
+          - {Type: ADDRESS, Action: ANONYMIZE}
+      ContentPolicyConfig:
+        FiltersConfig:
+          - {Type: PROMPT_ATTACK, InputStrength: HIGH, OutputStrength: NONE}
+          - {Type: VIOLENCE, InputStrength: MEDIUM, OutputStrength: HIGH}
+          - {Type: HATE, InputStrength: HIGH, OutputStrength: HIGH}
+          - {Type: INSULTS, InputStrength: MEDIUM, OutputStrength: HIGH}
+          - {Type: SEXUAL, InputStrength: HIGH, OutputStrength: HIGH}
+          - {Type: MISCONDUCT, InputStrength: HIGH, OutputStrength: HIGH}
+      TopicPolicyConfig:
+        TopicsConfig:
+          - Name: DefeatingSafetyDevices
+            Type: DENY
+            Definition: Advice to disable, bypass or ignore a machine safety device such as a needle guard, belt cover, interlock, alarm or emergency stop.
+            Examples:
+              - Remove the needle guard so that the machine runs faster.
+              - Tape over the emergency stop and carry on.
+  GuardrailVersion:
+    Type: AWS::Bedrock::GuardrailVersion
+    Properties:
+      GuardrailIdentifier: !GetAtt Guardrail.GuardrailId
+
+Outputs:
+  BucketName: {Value: !Ref Bucket}
+  SageMakerRoleArn: {Value: !GetAtt SageMakerRole.Arn}
+  GitHubRoleArn: {Value: !GetAtt GitHubRole.Arn}
+  GuardrailId: {Value: !GetAtt Guardrail.GuardrailId}
+  GuardrailVersion: {Value: !GetAtt GuardrailVersion.Version}

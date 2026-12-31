@@ -1,0 +1,5 @@
+boto3
+numpy<2
+pandas==2.2.3
+pytest
+scikit-learn==1.4.2

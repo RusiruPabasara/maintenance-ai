@@ -1,0 +1,14 @@
+name: 1 Tests
+on: [push, workflow_dispatch]
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.10"}
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -v
+      - name: Show the gate rejecting a bad model
+        run: python scripts/local_gate_demo.py

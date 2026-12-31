@@ -1,0 +1,23 @@
+name: 3 Deploy approved model
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Approved version number. Leave empty for the newest. Give an older one to roll back.
+        required: false
+permissions: {contents: read, id-token: write}
+concurrency: {group: deploy}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: pip install boto3
+      - run: python scripts/deploy.py ${VERSION:+--version "$VERSION"}
+        env:
+          VERSION: ${{ inputs.version }}
