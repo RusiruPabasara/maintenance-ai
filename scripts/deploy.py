@@ -66,8 +66,14 @@ def main() -> int:
     version = package["ModelPackageVersion"]
     name = f"maintenance-risk-v{version}-{int(time.time())}"
     print(f"Deploying approved version {version} as {name}")
+    # Serverless containers install inference.py where the running Python cannot see it
     sm.create_model(ModelName=name, ExecutionRoleArn=stack_outputs()["SageMakerRoleArn"],
-                    Containers=[{"ModelPackageName": package["ModelPackageArn"]}])
+                    Containers=[{"ModelPackageName": package["ModelPackageArn"],
+                                 "Environment": {
+                                     "PYTHONPATH": "/opt/ml/model/code",
+                                     "SAGEMAKER_PROGRAM": "inference.py",
+                                     "SAGEMAKER_SUBMIT_DIRECTORY": "/opt/ml/model/code",
+                                     "SAGEMAKER_REGION": REGION}}])
     sm.create_endpoint_config(EndpointConfigName=name, ProductionVariants=[{
         "VariantName": "live", "ModelName": name,
         "ServerlessConfig": {"MemorySizeInMB": 2048, "MaxConcurrency": 2}}])
