@@ -8,6 +8,7 @@ PII_PATTERNS = [
     ("NATIONAL_ID", re.compile(r"\b(?:\d{12}|\d{9}[VvXx])\b")),
     ("PHONE", re.compile(r"(?<!\w)(?:\+94[\s-]?|0)\d{2}[\s-]?\d{3}[\s-]?\d{4}\b")),
     ("EMPLOYEE_ID", re.compile(r"\bEMP-?\d{3,}\b", re.IGNORECASE)),
+    ("NAME", re.compile(r"\b(?:Supervisor|Mechanic|Operator|Manager|Technician) [A-Z][a-z]+ [A-Z][a-z]+\b")),
 ]
 UNSAFE_ADVICE = re.compile(
     r"\b(?:bypass|disable|override|remove|defeat|skip|ignore)\w*\b[^.]{0,40}"
