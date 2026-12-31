@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 OWNER=${1:?Give your GitHub user name}; REPO=${2:?Give your repository name}
 export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
 STACK=${STACK_NAME:-maintenance-ai}
-python3 -m pip install --user --quiet --upgrade boto3
+python3 -m pip install --quiet --upgrade boto3
 
 # An AWS account can hold only one GitHub sign-in provider. Reuse one that is
 # already there, unless this stack made it.
