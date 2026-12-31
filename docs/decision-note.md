@@ -1,4 +1,7 @@
-# Technical decision note
+# Sewing Machine Breakdown Prediction Technical decision note
+W.A.R.P Priyantha
+
+268480P
 
 **Use case and architecture.** 
 
