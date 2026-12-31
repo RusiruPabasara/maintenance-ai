@@ -31,11 +31,10 @@ Put screenshots in `docs/evidence/` and link each one here.
 
 | Criterion | Evidence |
 | --- | --- |
-| Automated cloud pipeline | TODO |
-| Gate and failure test | TODO |
-| Registry, versions and approval | TODO |
-| Separate deployment workflow | TODO |
-| Authenticated inference | TODO |
-| Foundation model success | TODO |
-| Output validation, guardrail and outage | TODO |
-| Demonstration video | TODO |
+| Automated cloud pipeline | [Training](docs/evidence/train.png), [pipeline runs](docs/evidence/pipeline.png) |
+| Gate and failure test | [Rejected model](docs/evidence/rejected.png), [tests](docs/evidence/tests.png) |
+| Registry, versions and approval | [Registry](docs/evidence/registry.png), [approval](docs/evidence/approval.png) |
+| Separate deployment workflow | [Deployment](docs/evidence/deploy.png) |
+| Authenticated inference | [Sign-in check](docs/evidence/auth.png) |
+| Foundation model success | [Work order](docs/evidence/ai-success.png) |
+| Output validation, guardrail and outage | [Outage](docs/evidence/outage.png), [prompt attack](docs/evidence/prompt-attack.png), [validation tests](tests/test_app.py) |
